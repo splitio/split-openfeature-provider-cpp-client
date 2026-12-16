@@ -40,7 +40,7 @@ prefix="$stage/$name"
 cmake --install "$build_dir" --prefix "$prefix" --component "$product" ${config:+--config "$config"} >/dev/null
 
 docs="$prefix/$install_dataroot/doc/$package"
-[[ -f "$docs/LICENSE" && -f "$docs/THIRD-PARTY.txt" ]] || {
+[[ -f "$docs/LICENSE" && -f "$docs/THIRD-PARTY.txt" && -f "$docs/CHANGELOG.md" ]] || {
     echo "package-release: license or third-party notices are missing" >&2
     exit 1
 }

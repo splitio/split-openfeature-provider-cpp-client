@@ -40,10 +40,9 @@ RUN cmake -S /src -B /src/build -G Ninja \
       -DOPENFEATURE_VERSION=0.1.4 \
  && cmake --build /src/build --parallel 4 \
  && ctest --test-dir /src/build --output-on-failure --no-tests=error \
- && /src/tools/package-release.sh /src/build /opt/packages \
- && mkdir -p /opt/unpacked /opt/provider \
- && for archive in /opt/packages/*.tar.gz; do tar -xzf "$archive" -C /opt/unpacked; done \
- && for directory in /opt/unpacked/*; do cp -R "$directory"/. /opt/provider/; done
+ && /src/tools/test-package.sh /src/build /opt/provider-package '/opt/split-sdk;/opt/openfeature;/opt/absl' \
+ && mkdir -p /opt/provider \
+ && for directory in /opt/provider-package/prefix/*; do cp -R "$directory"/. /opt/provider/; done
 
 FROM scratch
 COPY --from=builder /opt/provider/ /opt/split-openfeature/

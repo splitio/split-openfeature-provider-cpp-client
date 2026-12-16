@@ -12,6 +12,9 @@ option(SPLIT_FETCH_DEPENDENCIES "Fetch pinned nlohmann_json when unavailable" ON
 find_package(split-commons 0.1...<0.2 CONFIG REQUIRED)
 find_package(split-client-side 0.1...<0.2 CONFIG REQUIRED)
 find_package(absl 20250814 CONFIG REQUIRED)
+if(absl_VERSION VERSION_GREATER_EQUAL "20250815")
+    message(FATAL_ERROR "Abseil ${absl_VERSION} is unsupported; the 20250814 package line is required")
+endif()
 find_package(Threads REQUIRED)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 find_package(OpenFeature 0.1...<0.2 REQUIRED)
@@ -63,7 +66,7 @@ install(TARGETS split_openfeature_client
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT openfeature_client)
 install(DIRECTORY include/split/openfeature
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/split COMPONENT openfeature_client)
-install(FILES LICENSE THIRD-PARTY.txt
+install(FILES LICENSE THIRD-PARTY.txt CHANGELOG.md
     DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/split-openfeature-client COMPONENT openfeature_client)
 configure_package_config_file(
     cmake/split-openfeature-client-config.cmake.in

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -199,6 +200,32 @@ bool NewKeyReadinessTimeout() {
     return true;
 }
 
+bool ShutdownDuringNewKeyWait() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions);
+    OpenFeatureProvider provider(factory, std::chrono::seconds(10));
+    CHECK(provider.Init(User(kDevice)).ok());
+    std::optional<ErrorCode> code;
+    std::thread waiter([&] {
+        const auto result = *provider.GetBooleanEvaluation("b", false, User("slow"));
+        code = result->GetErrorCode();
+    });
+    for (int attempt = 0; attempt < 500; ++attempt) {
+        bool requested = false;
+        for (const auto& request : server.Requests()) {
+            requested = requested || request.target.find("/api/memberships/slow") != std::string::npos;
+        }
+        if (requested) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    const bool shutdown = provider.Shutdown().ok();
+    waiter.join();
+    CHECK(shutdown);
+    CHECK(code == std::optional<ErrorCode>(ErrorCode::kProviderFatal));
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -207,6 +234,7 @@ int main() {
         {"key switching, bucketing and attributes", KeySwitchingBucketingAndAttributes},
         {"public OpenFeature API", PublicOpenFeatureApi},
         {"new key readiness timeout", NewKeyReadinessTimeout},
+        {"shutdown during new key wait", ShutdownDuringNewKeyWait},
     };
     int failures = 0;
     for (const auto& [name, test] : tests) {

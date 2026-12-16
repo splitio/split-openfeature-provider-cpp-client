@@ -56,3 +56,11 @@ Without a targeting key, evaluation uses the factory's full default key. An expl
 Treatments resolve with reason `TARGETING_MATCH`, variant equal to the treatment, and raw treatment configuration in flag metadata under `config` (an empty string when absent). `control` maps to `FLAG_NOT_FOUND`; malformed typed treatments map to `PARSE_ERROR`. Integer and double parsing follows the Dart providers and is locale-independent.
 
 `Shutdown()` destroys the injected factory and is idempotent. OpenFeature C++ 0.1.x has no tracking or provider-event API, so those capabilities are not exposed.
+
+See [Provider behavior decisions](docs/provider-behavior.md) for the public-API, full-key switching, lifecycle, and error-mapping rationale.
+
+## CI and conformance
+
+The repo-backed Harness pipeline `split_openfeature_provider_cpp_client_package` builds and tests the provider, verifies its archive and checksum, and builds a clean package consumer. No package is published by CI.
+
+OpenFeature's upstream C++ Gherkin suite exercises the SDK's in-memory provider, not a vendor provider. The cross-language Provider TCK has no C++ suite, so there is currently no public C++ vendor-provider conformance suite to run; the local suite covers behavior and package consumption instead.

@@ -1,0 +1,117 @@
+pipeline:
+  name: split-openfeature-provider-cpp-client package
+  identifier: split_openfeature_provider_cpp_client_package
+  projectIdentifier: Harness_Split
+  orgIdentifier: PROD
+  description: Builds and tests the client provider, verifies its release archive and checksum, and builds a clean consumer. Nothing is published.
+  tags:
+    sdk: cpp
+    openfeature: client
+  properties:
+    ci:
+      codebase:
+        repoName: split-openfeature-provider-cpp-client
+        build: <+input>
+  variables:
+    - name: cpp_client_branch
+      type: String
+      description: cpp-client branch used to build compatible public SDK archives.
+      required: true
+      value: <+input>.default(develop)
+  stages:
+    - stage:
+        name: Prepare Dependency Packages
+        identifier: Prepare_Dependency_Packages
+        type: CI
+        spec:
+          cloneCodebase: true
+          caching:
+            enabled: true
+            override: true
+            key: cpp-openfeature-client-dependencies-<+pipeline.sequenceId>
+            policy: push
+            paths:
+              - /harness/split-sdk
+              - /harness/openfeature-prefix
+              - /harness/absl-prefix
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Cloud
+            spec:
+              size: flex
+          execution:
+            steps:
+              - step:
+                  type: GitClone
+                  name: Clone cpp-client
+                  identifier: clone_cpp_client
+                  spec:
+                    connectorRef: harnesscodeexperimentqueryengine
+                    repoName: cpp-client
+                    build:
+                      type: branch
+                      spec:
+                        branch: <+pipeline.variables.cpp_client_branch>
+                    depth: 1
+                    cloneDirectory: /harness/cpp-client
+                  timeout: 10m
+              - step:
+                  type: Run
+                  name: Prepare Dependency Packages
+                  identifier: prepare_dependency_packages
+                  spec:
+                    connectorRef: dockerhub
+                    image: ubuntu:24.04
+                    shell: Bash
+                    command: bash tools/ci/prepare-dependencies.sh /harness
+                  timeout: 60m
+    - stage:
+        name: Build Test and Package Provider
+        identifier: Build_Test_and_Package_Provider
+        type: CI
+        spec:
+          cloneCodebase: true
+          caching:
+            enabled: true
+            key: cpp-openfeature-client-dependencies-<+pipeline.sequenceId>
+            policy: pull
+            paths:
+              - /harness/split-sdk
+              - /harness/openfeature-prefix
+              - /harness/absl-prefix
+          platform:
+            os: Linux
+            arch: Amd64
+          runtime:
+            type: Cloud
+            spec:
+              size: flex
+          execution:
+            steps:
+              - step:
+                  type: Run
+                  name: Format Check
+                  identifier: format_check
+                  spec:
+                    connectorRef: dockerhub
+                    image: python:3.12
+                    shell: Bash
+                    command: bash tools/ci/format-check.sh
+                  timeout: 10m
+              - step:
+                  type: Run
+                  name: Build Test and Package Provider
+                  identifier: build_test_package_provider
+                  spec:
+                    connectorRef: dockerhub
+                    image: ubuntu:24.04
+                    shell: Bash
+                    command: bash tools/ci/build-test-provider.sh Release OFF lib
+                    reports:
+                      type: JUnit
+                      spec:
+                        paths:
+                          - build/junit.xml
+                  timeout: 45m
