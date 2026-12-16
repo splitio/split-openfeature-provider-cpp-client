@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(split-commons 0.1...<0.2 CONFIG)
+find_dependency(split-client-side 0.1...<0.2 CONFIG)
+find_dependency(absl 20250814 CONFIG)
+find_dependency(Threads)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+find_dependency(OpenFeature 0.1...<0.2)
+
+include("${CMAKE_CURRENT_LIST_DIR}/split-openfeature-client-targets.cmake")
+check_required_components(split-openfeature-client)

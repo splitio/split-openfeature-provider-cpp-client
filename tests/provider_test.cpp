@@ -1,0 +1,222 @@
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "mock_server.hpp"
+#include "openfeature/openfeature_api.h"
+#include "split/openfeature/client_side.hpp"
+
+namespace {
+
+using Json = nlohmann::json;
+using openfeature::ErrorCode;
+using openfeature::EvaluationContext;
+using openfeature::Reason;
+using split::client_side::OpenFeatureProvider;
+using split::client_side::test::MockServer;
+using split::client_side::test::Request;
+using split::client_side::test::Response;
+
+#define CHECK(condition)                                                                    \
+    do {                                                                                    \
+        if (!(condition)) {                                                                 \
+            std::cerr << __FILE__ << ":" << __LINE__ << ": CHECK failed: " #condition "\n"; \
+            return false;                                                                   \
+        }                                                                                   \
+    } while (false)
+
+constexpr const char* kDevice = "device-1";
+
+Json Flag(const std::string& name, const std::string& treatment, bool with_config = false) {
+    Json configurations = Json::object();
+    if (with_config) configurations[treatment] = "{\"size\":3}";
+    return Json{
+        {"name", name},
+        {"seed", 7},
+        {"killed", false},
+        {"defaultTreatment", "off"},
+        {"trafficTypeName", "user"},
+        {"status", "ACTIVE"},
+        {"changeNumber", 1},
+        {"algo", 2},
+        {"configurations", configurations},
+        {"conditions",
+         Json::array({Json{
+             {"conditionType", "ROLLOUT"},
+             {"label", "rule"},
+             {"matcherGroup",
+              {{"combiner", "AND"}, {"matchers", Json::array({Json{{"matcherType", "ALL_KEYS"}, {"negate", false}}})}}},
+             {"partitions", Json::array({Json{{"treatment", treatment}, {"size", 100}}})}}})}};
+}
+
+Response Backend(const Request& request) {
+    if (request.target.rfind("/api/splitChanges", 0) == 0) {
+        const bool initial = request.target.find("since=-1") != std::string::npos;
+        const Json definitions =
+            initial ? Json::array({Flag("b", "on", true), Flag("upper", "TRUE"), Flag("bad", "maybe"),
+                                   Flag("s", "blue"), Flag("i", "42"), Flag("hex", "0x10"), Flag("d", "3.5"),
+                                   Flag("overflow", "1e400"), Flag("nan", "NaN"), Flag("o", "{\"a\":[1,true,\"x\"]}")})
+                    : Json::array();
+        return {200, Json{{"ff", {{"d", definitions}, {"s", initial ? -1 : 1}, {"t", 1}}},
+                          {"rbs", {{"d", Json::array()}, {"s", -1}, {"t", -1}}}}
+                         .dump()};
+    }
+    if (request.target.rfind("/api/memberships/", 0) == 0) {
+        Response response{200, Json{{"ms", {{"k", Json::array()}}}, {"ls", {{"k", Json::array()}}}}.dump()};
+        if (request.target.find("/slow") != std::string::npos) response.delay = std::chrono::milliseconds(200);
+        return response;
+    }
+    return {200, "{}"};
+}
+
+struct Impressions {
+    std::mutex mutex;
+    std::vector<split::ImpressionData> values;
+};
+
+split::client_side::SplitFactory Factory(MockServer& server, Impressions& impressions,
+                                         const split::Key& key = split::Key(kDevice)) {
+    split::client_side::Config config;
+    config.urls = split::ServiceUrls::FromSplitProxy(server.Url());
+    config.streaming_enabled = false;
+    config.flush_timeout = std::chrono::milliseconds(50);
+    config.logger = [](split::LogLevel, const std::string&) {};
+    config.impression_listener = [&](const split::ImpressionData& impression) {
+        std::lock_guard<std::mutex> lock(impressions.mutex);
+        impressions.values.push_back(impression);
+    };
+    return split::client_side::SplitFactory("test-client-sdk-key", key, config);
+}
+
+EvaluationContext User(const std::string& key) { return EvaluationContext::Builder().WithTargetingKey(key).build(); }
+
+bool TypedEvaluationsAndErrors() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions);
+    OpenFeatureProvider provider(factory);
+    CHECK(provider.Init(User(kDevice)).ok());
+    CHECK(provider.GetMetadata().name == "split");
+    const EvaluationContext context = EvaluationContext::Builder().build();
+
+    const auto boolean = *provider.GetBooleanEvaluation("b", false, context);
+    CHECK(boolean->GetValue() && boolean->GetReason() == Reason::kTargetingMatch);
+    CHECK(boolean->GetVariant() == std::optional<std::string>("on"));
+    CHECK(std::get<std::string>(boolean->GetFlagMetadata().data.at("config")) == "{\"size\":3}");
+    const auto upper = *provider.GetBooleanEvaluation("upper", false, context);
+    CHECK(upper->GetValue() && std::get<std::string>(upper->GetFlagMetadata().data.at("config")).empty());
+    CHECK((*provider.GetStringEvaluation("s", "red", context))->GetValue() == "blue");
+    CHECK((*provider.GetIntegerEvaluation("i", 0, context))->GetValue() == 42);
+    CHECK((*provider.GetIntegerEvaluation("hex", 0, context))->GetValue() == 16);
+    CHECK((*provider.GetDoubleEvaluation("d", 0.0, context))->GetValue() == 3.5);
+    const auto overflow = *provider.GetDoubleEvaluation("overflow", 0.0, context);
+    CHECK(!overflow->GetErrorCode() && std::isinf(overflow->GetValue()) && overflow->GetValue() > 0);
+    const auto nan = *provider.GetDoubleEvaluation("nan", 7.0, context);
+    CHECK(nan->GetValue() == 7.0 && nan->GetErrorCode() == ErrorCode::kParseError);
+    CHECK((*provider.GetBooleanEvaluation("bad", true, context))->GetErrorCode() == ErrorCode::kParseError);
+
+    const auto object = (*provider.GetObjectEvaluation("o", openfeature::Value(), context))->GetValue();
+    const auto* structure = object.AsStructure();
+    CHECK(structure != nullptr && structure->count("a") == 1);
+    const auto* list = structure->at("a").AsList();
+    CHECK(list && list->size() == 3 && (*list)[0].AsInt() == std::optional<int64_t>(1) &&
+          (*list)[1].AsBool() == std::optional<bool>(true) && (*list)[2].AsString() == std::optional<std::string>("x"));
+    CHECK((*provider.GetObjectEvaluation("i", openfeature::Value(), context))->GetErrorCode() ==
+          ErrorCode::kParseError);
+    CHECK((*provider.GetStringEvaluation("missing", "fallback", context))->GetErrorCode() == ErrorCode::kFlagNotFound);
+
+    CHECK(provider.Shutdown().ok());
+    CHECK(provider.Shutdown().ok());
+    CHECK((*provider.GetBooleanEvaluation("b", false, context))->GetErrorCode() == ErrorCode::kProviderFatal);
+    CHECK(!provider.Init(context).ok());
+    return true;
+}
+
+bool KeySwitchingBucketingAndAttributes() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions, split::Key(kDevice, "default-bucket"));
+    OpenFeatureProvider provider(factory);
+    CHECK(provider.Init(User(kDevice)).ok());
+
+    const auto own = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").build();
+    CHECK((*provider.GetBooleanEvaluation("b", false, own))->GetValue());
+    const auto other = EvaluationContext::Builder()
+                           .WithTargetingKey("someone-else")
+                           .WithAttribute("bucketingKey", " other-bucket ")
+                           .WithAttribute("trafficType", "user")
+                           .WithAttribute("plan", "pro")
+                           .build();
+    CHECK((*provider.GetBooleanEvaluation("b", false, other))->GetValue());
+    factory.Destroy();
+
+    std::lock_guard<std::mutex> lock(impressions.mutex);
+    CHECK(impressions.values.size() == 2);
+    CHECK(impressions.values[0].impression.key_name == kDevice);
+    CHECK(impressions.values[0].impression.bucketing_key == std::optional<std::string>("default-bucket"));
+    CHECK(impressions.values[1].impression.key_name == "someone-else");
+    CHECK(impressions.values[1].impression.bucketing_key == std::optional<std::string>("other-bucket"));
+    CHECK(impressions.values[1].attributes && impressions.values[1].attributes->size() == 1);
+    CHECK(std::get<std::string>(impressions.values[1].attributes->at("plan")) == "pro");
+    bool requested_other = false;
+    for (const auto& request : server.Requests()) {
+        requested_other = requested_other || request.target.rfind("/api/memberships/someone-else", 0) == 0;
+    }
+    CHECK(requested_other);
+    return true;
+}
+
+bool PublicOpenFeatureApi() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions);
+    auto& api = openfeature::OpenFeatureAPI::GetInstance();
+    api.SetProviderAndWait("standalone-cpp-client", std::make_shared<OpenFeatureProvider>(factory));
+    const auto client = api.GetClient("standalone-cpp-client");
+    CHECK(client->GetProviderStatus() == openfeature::ProviderStatus::kReady);
+    CHECK(client->GetBooleanValue("b", false));
+    CHECK(client->GetIntegerValue("i", 0) == 42);
+    factory.Destroy();
+    return true;
+}
+
+bool NewKeyReadinessTimeout() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions);
+    OpenFeatureProvider provider(factory, std::chrono::milliseconds(20));
+    CHECK(provider.Init(User(kDevice)).ok());
+    const auto result = *provider.GetBooleanEvaluation("b", false, User("slow"));
+    CHECK(!result->GetValue() && result->GetErrorCode() == ErrorCode::kProviderNotReady);
+    CHECK(provider.Shutdown().ok());
+    return true;
+}
+
+}  // namespace
+
+int main() {
+    const std::vector<std::pair<std::string, std::function<bool()>>> tests = {
+        {"typed evaluations and errors", TypedEvaluationsAndErrors},
+        {"key switching, bucketing and attributes", KeySwitchingBucketingAndAttributes},
+        {"public OpenFeature API", PublicOpenFeatureApi},
+        {"new key readiness timeout", NewKeyReadinessTimeout},
+    };
+    int failures = 0;
+    for (const auto& [name, test] : tests) {
+        if (test()) {
+            std::cout << "PASS " << name << "\n";
+        } else {
+            std::cerr << "FAIL " << name << "\n";
+            ++failures;
+        }
+    }
+    std::cout << tests.size() << " tests, " << failures << " failed\n";
+    return failures == 0 ? 0 : 1;
+}

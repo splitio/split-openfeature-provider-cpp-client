@@ -1,0 +1,58 @@
+# Harness FME OpenFeature C++ Client Provider
+
+Standalone OpenFeature 0.1.x provider for the `cpp-client` **client-side** SDK. It uses only the public SDK API and supports boolean, string, integer, double, and object evaluations.
+
+## Dependencies
+
+- C++17 and CMake 3.24+
+- `split-commons` and `split-client-side` 0.1.x, built from `cpp-client` `develop`
+- OpenFeature C++ SDK 0.1.x (0.1.4 validated)
+- Abseil 20250814.x
+- nlohmann_json 3.11+ (a pinned 3.12.0 fallback is available)
+
+## Build
+
+```sh
+cmake -S . -B build -G Ninja \
+  -DCMAKE_PREFIX_PATH="/path/to/split/prefix;/path/to/openfeature/prefix;/path/to/abseil/prefix" \
+  -DOPENFEATURE_VERSION=0.1.4
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Applications can also use `add_subdirectory` and link `split::openfeature_client`.
+
+## Package archives and scratch images
+
+Create a versioned provider-only tar archive and checksum from a built tree:
+
+```sh
+tools/package-release.sh build dist
+```
+
+Build the package-only Docker image (the final stage is `FROM scratch`):
+
+```sh
+docker build --platform linux/amd64 -t split-openfeature-cpp-client:package .
+```
+
+The image exposes the install prefix at `/opt/split-openfeature`; it does not bundle Split, OpenFeature, Abseil, a shell, or build tools. Override `COMMONS_IMAGE` and `PRODUCT_IMAGE` build arguments to use another published `cpp-client` package set. The Dockerfile builds and tests the provider before packaging it.
+
+## Usage
+
+```cpp
+#include <split/openfeature/client_side.hpp>
+#include "openfeature/openfeature_api.h"
+
+split::client_side::SplitFactory factory("YOUR_CLIENT_SDK_KEY", "user-123");
+auto& api = openfeature::OpenFeatureAPI::GetInstance();
+api.SetProviderAndWait(std::make_shared<split::client_side::OpenFeatureProvider>(factory));
+auto client = api.GetClient();
+bool enabled = client->GetBooleanValue("new_checkout", false);
+```
+
+Without a targeting key, evaluation uses the factory's full default key. An explicit targeting key and optional trimmed `bucketingKey` select `factory.client(key)`, waiting up to the provider ready timeout for that key's memberships. `targetingKey`, `trafficType`, and `bucketingKey` are reserved and are not forwarded as Split attributes.
+
+Treatments resolve with reason `TARGETING_MATCH`, variant equal to the treatment, and raw treatment configuration in flag metadata under `config` (an empty string when absent). `control` maps to `FLAG_NOT_FOUND`; malformed typed treatments map to `PARSE_ERROR`. Integer and double parsing follows the Dart providers and is locale-independent.
+
+`Shutdown()` destroys the injected factory and is idempotent. OpenFeature C++ 0.1.x has no tracking or provider-event API, so those capabilities are not exposed.
