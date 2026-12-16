@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-ARG COMMONS_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:commons-b9e4c359903e55484987be6f3421e92507d69996-linux-x86_64
-ARG PRODUCT_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:client-side-b9e4c359903e55484987be6f3421e92507d69996-linux-x86_64
+ARG COMMONS_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:commons-0.1.0-linux-x86_64
+ARG PRODUCT_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:client-side-0.1.0-linux-x86_64
 FROM ${COMMONS_IMAGE} AS commons
 FROM ${PRODUCT_IMAGE} AS product
 
