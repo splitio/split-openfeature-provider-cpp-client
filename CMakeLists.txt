@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
 project(split-openfeature-provider-cpp-client VERSION 0.1.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+# C++17 is the minimum; a consumer building as C++20 (for example GCC 11 with -DCMAKE_CXX_STANDARD=20) keeps it.
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 17)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(OPENFEATURE_VERSION "" CACHE STRING "Version of the installed OpenFeature C++ SDK")
@@ -40,6 +43,7 @@ include(CMakePackageConfigHelpers)
 add_library(split_openfeature_client src/provider.cpp)
 add_library(split::openfeature_client ALIAS split_openfeature_client)
 set_target_properties(split_openfeature_client PROPERTIES EXPORT_NAME openfeature_client)
+target_compile_features(split_openfeature_client PUBLIC cxx_std_17)
 target_include_directories(split_openfeature_client PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
