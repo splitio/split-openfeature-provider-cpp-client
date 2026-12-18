@@ -308,9 +308,13 @@ bool WarningHistoriesAreIndependent() {
     CHECK(first_provider.Init(User(kDevice)).ok());
     CHECK(second_provider.Init(User(kDevice)).ok());
 
+    const auto no_target = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").Build();
+    const std::string warning = "bucketingKey ignored because the context has no targetingKey.";
     std::ostringstream first_warnings;
     {
         CaptureWarnings capture(first_warnings);
+        CHECK((*first_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+        CHECK((*first_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
         for (int index = 0; index < 32; ++index) {
             const auto context = EvaluationContext::Builder()
                                      .WithAttribute("mixed" + std::to_string(index),
@@ -320,15 +324,19 @@ bool WarningHistoriesAreIndependent() {
             CHECK((*first_provider.GetBooleanEvaluation("b", false, context))->GetValue());
         }
     }
+    const auto first_occurrence = first_warnings.str().find(warning);
+    CHECK(first_occurrence != std::string::npos);
+    CHECK(first_warnings.str().find(warning, first_occurrence + warning.size()) == std::string::npos);
 
-    const auto no_target = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").Build();
     std::ostringstream second_warnings;
     {
         CaptureWarnings capture(second_warnings);
         CHECK((*second_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+        CHECK((*second_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
     }
-    CHECK(second_warnings.str().find("bucketingKey ignored because the context has no targetingKey.") !=
-          std::string::npos);
+    const auto second_occurrence = second_warnings.str().find(warning);
+    CHECK(second_occurrence != std::string::npos);
+    CHECK(second_warnings.str().find(warning, second_occurrence + warning.size()) == std::string::npos);
     CHECK(first_provider.Shutdown().ok());
     CHECK(second_provider.Shutdown().ok());
     return true;
