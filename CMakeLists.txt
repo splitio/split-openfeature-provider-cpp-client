@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(split-openfeature-provider-cpp-client VERSION 0.1.0 LANGUAGES CXX)
+project(split-openfeature-provider-cpp-client VERSION 0.1.1 LANGUAGES CXX)
 
 # C++17 is the minimum; a consumer building as C++20 (for example GCC 11 with -DCMAKE_CXX_STANDARD=20) keeps it.
 if(NOT DEFINED CMAKE_CXX_STANDARD)

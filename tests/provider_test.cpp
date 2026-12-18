@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,9 @@ using split::client_side::OpenFeatureProvider;
 using split::client_side::test::MockServer;
 using split::client_side::test::Request;
 using split::client_side::test::Response;
+
+static_assert(std::is_copy_constructible_v<OpenFeatureProvider>);
+static_assert(std::is_copy_assignable_v<OpenFeatureProvider>);
 
 #define CHECK(condition)                                                                    \
     do {                                                                                    \
@@ -202,6 +206,13 @@ bool KeySwitchingBucketingAndAttributes() {
                            .WithAttribute("mixed", openfeature::Value(std::vector<openfeature::Value>{
                                                        openfeature::Value("x"), openfeature::Value(int64_t{1})}))
                            .Build();
+    const auto other_client = factory.client(split::Key("someone-else", "other-bucket"));
+    bool other_ready = false;
+    for (int attempt = 0; attempt < 400 && !other_ready; ++attempt) {
+        other_ready = other_client.IsReady();
+        if (!other_ready) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(other_ready);
     std::ostringstream warnings;
     {
         CaptureWarnings capture(warnings);
@@ -245,6 +256,13 @@ bool BucketingKeyWarningsAndFallback() {
                               .WithTargetingKey(kDevice)
                               .WithAttribute("bucketingKey", std::string(251, 'x'))
                               .Build();
+    const auto other_client = factory.client("someone-else");
+    bool other_ready = false;
+    for (int attempt = 0; attempt < 400 && !other_ready; ++attempt) {
+        other_ready = other_client.IsReady();
+        if (!other_ready) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(other_ready);
     std::ostringstream warnings;
     {
         CaptureWarnings capture(warnings);
@@ -261,10 +279,17 @@ bool BucketingKeyWarningsAndFallback() {
     CHECK(
         warnings.str().find("bucketingKey ignored because it exceeds 250 characters; using the targeting key only.") !=
         std::string::npos);
+    warnings.str("");
+    warnings.clear();
+    {
+        CaptureWarnings capture(warnings);
+        CHECK((*provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+    }
+    CHECK(warnings.str().empty());
     CHECK(provider.Shutdown().ok());
 
     std::lock_guard<std::mutex> lock(impressions.mutex);
-    CHECK(impressions.values.size() == 4);
+    CHECK(impressions.values.size() == 5);
     for (const auto& impression : impressions.values) {
         CHECK(!impression.impression.bucketing_key);
     }
@@ -297,24 +322,19 @@ bool PublicOpenFeatureApi() {
     return true;
 }
 
-bool NewKeyReadinessTimeout() {
+bool NewKeyEvaluationsDoNotBlock() {
     MockServer server(Backend);
     Impressions impressions;
     auto factory = Factory(server, impressions);
     OpenFeatureProvider provider(factory);
     CHECK(provider.Init(User(kDevice)).ok());
-    const auto first_start = std::chrono::steady_clock::now();
-    const auto first = *provider.GetBooleanEvaluation("b", false, User("slow"));
-    const auto first_elapsed = std::chrono::steady_clock::now() - first_start;
-    CHECK(!first->GetValue() && first->GetErrorCode() == ErrorCode::kProviderNotReady);
-    CHECK(first_elapsed >= std::chrono::milliseconds(75));
-    CHECK(first_elapsed < std::chrono::seconds(2));
-
-    const auto second_start = std::chrono::steady_clock::now();
-    const auto second = *provider.GetBooleanEvaluation("b", false, User("slow"));
-    const auto second_elapsed = std::chrono::steady_clock::now() - second_start;
-    CHECK(!second->GetValue() && second->GetErrorCode() == ErrorCode::kProviderNotReady);
-    CHECK(second_elapsed < std::chrono::milliseconds(100));
+    for (int call = 0; call < 2; ++call) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto result = *provider.GetBooleanEvaluation("b", false, User("slow"));
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        CHECK(!result->GetValue() && result->GetErrorCode() == ErrorCode::kProviderNotReady);
+        CHECK(elapsed < std::chrono::milliseconds(100));
+    }
 
     bool ready = false;
     for (int attempt = 0; attempt < 400 && !ready; ++attempt) {
@@ -327,32 +347,6 @@ bool NewKeyReadinessTimeout() {
     return true;
 }
 
-bool ShutdownDuringNewKeyWait() {
-    MockServer server(Backend);
-    Impressions impressions;
-    auto factory = Factory(server, impressions);
-    OpenFeatureProvider provider(factory, std::chrono::seconds(10));
-    CHECK(provider.Init(User(kDevice)).ok());
-    std::optional<ErrorCode> code;
-    std::thread waiter([&] {
-        const auto result = *provider.GetBooleanEvaluation("b", false, User("slow"));
-        code = result->GetErrorCode();
-    });
-    for (int attempt = 0; attempt < 500; ++attempt) {
-        bool requested = false;
-        for (const auto& request : server.Requests()) {
-            requested = requested || request.target.find("/api/memberships/slow") != std::string::npos;
-        }
-        if (requested) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    const bool shutdown = provider.Shutdown().ok();
-    waiter.join();
-    CHECK(shutdown);
-    CHECK(code == std::optional<ErrorCode>(ErrorCode::kProviderNotReady));
-    return true;
-}
-
 }  // namespace
 
 int main() {
@@ -361,8 +355,7 @@ int main() {
         {"key switching, bucketing and attributes", KeySwitchingBucketingAndAttributes},
         {"bucketing key warnings and fallback", BucketingKeyWarningsAndFallback},
         {"public OpenFeature API", PublicOpenFeatureApi},
-        {"new key readiness timeout", NewKeyReadinessTimeout},
-        {"shutdown during new key wait", ShutdownDuringNewKeyWait},
+        {"new key evaluations do not block", NewKeyEvaluationsDoNotBlock},
     };
     int failures = 0;
     for (const auto& [name, test] : tests) {

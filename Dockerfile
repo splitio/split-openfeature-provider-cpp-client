@@ -50,4 +50,4 @@ RUN cmake -S /src -B /src/build -G Ninja \
 FROM scratch
 COPY --from=builder /opt/provider/ /opt/split-openfeature/
 LABEL org.opencontainers.image.title="Harness FME OpenFeature C++ client provider" \
-      org.opencontainers.image.version="0.1.0"
+      org.opencontainers.image.version="0.1.1"

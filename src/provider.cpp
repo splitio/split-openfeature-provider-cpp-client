@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <list>
 #include <map>
 #include <string>
 #include <thread>
@@ -26,11 +27,16 @@ namespace {
 
 using Json = nlohmann::json;
 
-constexpr std::chrono::milliseconds kMaxEvaluationReadyWait{100};
+constexpr std::size_t kMaxWarningHistory = 32;
 
-void Warn(const std::string& message) {
+void Warn(const void* provider, const std::string& message) {
     static std::mutex mutex;
+    static std::list<std::pair<const void*, std::string>> history;
     std::lock_guard<std::mutex> lock(mutex);
+    const auto warning = std::make_pair(provider, message);
+    if (std::find(history.begin(), history.end(), warning) != history.end()) return;
+    if (history.size() >= kMaxWarningHistory) history.pop_front();
+    history.push_back(warning);
     std::cerr << "[split_openfeature_provider] " << message << '\n';
 }
 
@@ -156,35 +162,36 @@ std::optional<std::string> StringAttribute(const std::any& value) {
     return std::nullopt;
 }
 
-std::optional<std::string> BucketingKey(const openfeature::EvaluationContext& context, bool has_targeting_key) {
+std::optional<std::string> BucketingKey(const void* provider, const openfeature::EvaluationContext& context,
+                                        bool has_targeting_key) {
     const auto& source = context.GetAttributes();
     const auto found = source.find("bucketingKey");
     if (found == source.end()) return std::nullopt;
     auto value = StringAttribute(found->second);
     if (!value) {
-        Warn(std::string("bucketingKey ignored because it is not a string") +
-             (has_targeting_key ? "; using the targeting key only." : "."));
+        Warn(provider, std::string("bucketingKey ignored because it is not a string") +
+                           (has_targeting_key ? "; using the targeting key only." : "."));
         return std::nullopt;
     }
     *value = Trim(*value);
     if (value->empty()) {
-        Warn(std::string("bucketingKey ignored because it is blank") +
-             (has_targeting_key ? "; using the targeting key only." : "."));
+        Warn(provider, std::string("bucketingKey ignored because it is blank") +
+                           (has_targeting_key ? "; using the targeting key only." : "."));
         return std::nullopt;
     }
     if (!has_targeting_key) {
-        Warn("bucketingKey ignored because the context has no targetingKey.");
+        Warn(provider, "bucketingKey ignored because the context has no targetingKey.");
         return std::nullopt;
     }
     if (value->size() > 250) {
-        Warn("bucketingKey ignored because it exceeds 250 characters; using the targeting key only.");
+        Warn(provider, "bucketingKey ignored because it exceeds 250 characters; using the targeting key only.");
         return std::nullopt;
     }
     return value;
 }
 
 template <typename T>
-bool PutAttribute(Attributes& output, const std::string& key, const std::any& value) {
+bool PutAttribute(const void* provider, Attributes& output, const std::string& key, const std::any& value) {
     if (const T* item = std::any_cast<T>(&value)) {
         if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, std::string> || std::is_same_v<T, double>) {
             output[key] = *item;
@@ -216,7 +223,7 @@ bool PutAttribute(Attributes& output, const std::string& key, const std::any& va
                 for (const auto& entry : *list) {
                     auto text = entry.AsString();
                     if (!text) {
-                        Warn("attribute '" + key + "' ignored because lists must contain only strings.");
+                        Warn(provider, "attribute '" + key + "' ignored because lists must contain only strings.");
                         return true;
                     }
                     strings.push_back(std::move(*text));
@@ -226,7 +233,8 @@ bool PutAttribute(Attributes& output, const std::string& key, const std::any& va
         } else {
             if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
                 if (*item > static_cast<T>(std::numeric_limits<int64_t>::max())) {
-                    Warn("attribute '" + key + "' ignored because unsigned values above INT64_MAX are unsupported.");
+                    Warn(provider,
+                         "attribute '" + key + "' ignored because unsigned values above INT64_MAX are unsupported.");
                     return true;
                 }
             }
@@ -237,34 +245,28 @@ bool PutAttribute(Attributes& output, const std::string& key, const std::any& va
     return false;
 }
 
-Attributes ConvertAttributes(const openfeature::EvaluationContext& context) {
+Attributes ConvertAttributes(const void* provider, const openfeature::EvaluationContext& context) {
     Attributes output;
     for (const auto& [key, value] : context.GetAttributes()) {
         if (key == "targetingKey" || key == "trafficType" || key == "bucketingKey") continue;
-        (void)(PutAttribute<bool>(output, key, value) || PutAttribute<std::string>(output, key, value) ||
-               PutAttribute<const char*>(output, key, value) || PutAttribute<int>(output, key, value) ||
-               PutAttribute<long>(output, key, value) || PutAttribute<long long>(output, key, value) ||
-               PutAttribute<short>(output, key, value) || PutAttribute<unsigned short>(output, key, value) ||
-               PutAttribute<unsigned>(output, key, value) || PutAttribute<unsigned long>(output, key, value) ||
-               PutAttribute<unsigned long long>(output, key, value) || PutAttribute<double>(output, key, value) ||
-               PutAttribute<float>(output, key, value) || PutAttribute<std::string_view>(output, key, value) ||
-               PutAttribute<std::vector<std::string>>(output, key, value) ||
-               PutAttribute<std::chrono::system_clock::time_point>(output, key, value) ||
-               PutAttribute<openfeature::Value>(output, key, value));
+        (void)(PutAttribute<bool>(provider, output, key, value) ||
+               PutAttribute<std::string>(provider, output, key, value) ||
+               PutAttribute<const char*>(provider, output, key, value) ||
+               PutAttribute<int>(provider, output, key, value) || PutAttribute<long>(provider, output, key, value) ||
+               PutAttribute<long long>(provider, output, key, value) ||
+               PutAttribute<short>(provider, output, key, value) ||
+               PutAttribute<unsigned short>(provider, output, key, value) ||
+               PutAttribute<unsigned>(provider, output, key, value) ||
+               PutAttribute<unsigned long>(provider, output, key, value) ||
+               PutAttribute<unsigned long long>(provider, output, key, value) ||
+               PutAttribute<double>(provider, output, key, value) ||
+               PutAttribute<float>(provider, output, key, value) ||
+               PutAttribute<std::string_view>(provider, output, key, value) ||
+               PutAttribute<std::vector<std::string>>(provider, output, key, value) ||
+               PutAttribute<std::chrono::system_clock::time_point>(provider, output, key, value) ||
+               PutAttribute<openfeature::Value>(provider, output, key, value));
     }
     return output;
-}
-
-bool WaitForClient(const SplitFactory& factory, const SplitClient& client, std::chrono::milliseconds timeout) {
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (true) {
-        if (factory.IsDestroyed() || client.IsReady()) return client.IsReady();
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) return false;
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
-        std::this_thread::sleep_for(remaining < std::chrono::milliseconds(5) ? remaining
-                                                                             : std::chrono::milliseconds(5));
-    }
 }
 
 }  // namespace
@@ -299,16 +301,13 @@ OpenFeatureProvider::Evaluation OpenFeatureProvider::EvaluateTreatment(std::stri
     const bool has_targeting_key = targeting_key && !targeting_key->empty();
     if (has_targeting_key) {
         key = Key{std::string(*targeting_key)};
-        key.bucketing_key = BucketingKey(context, true);
+        key.bucketing_key = BucketingKey(this, context, true);
     } else {
-        (void)BucketingKey(context, false);
+        (void)BucketingKey(this, context, false);
     }
     const bool own_key =
         key.matching_key == default_key_.matching_key && key.bucketing_key == default_key_.bucketing_key;
     SplitClient client = own_key ? factory_.client() : factory_.client(key);
-    if (!own_key && !client.IsReady() && MarkKeyWaited(key)) {
-        WaitForClient(factory_, client, std::min(ready_timeout_, kMaxEvaluationReadyWait));
-    }
     const bool ready = client.IsReady() || (own_key && factory_.status().ready_from_cache);
     if (!ready) {
         if (factory_.IsDestroyed()) {
@@ -317,7 +316,7 @@ OpenFeatureProvider::Evaluation OpenFeatureProvider::EvaluateTreatment(std::stri
         return {{}, openfeature::ErrorCode::kProviderNotReady, "the Split SDK is not ready"};
     }
 
-    const Attributes attributes = ConvertAttributes(context);
+    const Attributes attributes = ConvertAttributes(this, context);
     TreatmentWithConfig result = client.GetTreatmentWithConfig(std::string(flag), attributes);
     if (result.treatment.empty() || result.treatment == "control") {
         return {{}, openfeature::ErrorCode::kFlagNotFound, "Received the 'control' value from Split."};

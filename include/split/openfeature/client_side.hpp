@@ -3,9 +3,7 @@
 
 #include <chrono>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,9 +14,8 @@
 namespace split::client_side {
 
 // OpenFeature provider backed by an injected Harness FME client-side factory.
-// Explicit context keys are served through factory.client(key). Only the first
-// evaluation of an unready full key waits, for at most 100 ms. The provider
-// destroys the factory on Shutdown().
+// Explicit context keys are served through factory.client(key). Evaluations
+// never wait for client readiness. The provider destroys the factory on Shutdown().
 class OpenFeatureProvider final : public openfeature::FeatureProvider {
    public:
     explicit OpenFeatureProvider(const SplitFactory& factory,
@@ -73,16 +70,9 @@ class OpenFeatureProvider final : public openfeature::FeatureProvider {
             std::move(*value), openfeature::Reason::kTargetingMatch, evaluation.treatment.treatment, metadata);
     }
 
-    bool MarkKeyWaited(const Key& key) {
-        std::lock_guard<std::mutex> lock(waited_keys_mutex_);
-        return waited_keys_.emplace(key.matching_key, key.bucketing_key).second;
-    }
-
     SplitFactory factory_;
     Key default_key_;
     std::chrono::milliseconds ready_timeout_;
-    std::mutex waited_keys_mutex_;
-    std::set<std::pair<std::string, std::optional<std::string>>> waited_keys_;
 };
 
 }  // namespace split::client_side
