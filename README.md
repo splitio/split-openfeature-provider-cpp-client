@@ -5,7 +5,7 @@ Standalone OpenFeature 0.1.5+ provider for the `cpp-client` **client-side** SDK.
 ## Dependencies
 
 - C++17 or newer and CMake 3.24+ (CI builds it with GCC 13 as C++17 and with GCC 11 as C++20)
-- `split-commons` and `split-client-side` 0.1.x, built from the `cpp-client` tags `split-commons-v0.1.0` and `split-client-side-v0.1.0`
+- `split-commons` and `split-client-side` 0.2.x, built from the `cpp-client` tags `split-commons-v0.2.0` and `split-client-side-v0.2.0`
 - OpenFeature C++ SDK 0.1.5 or later in 0.1.x
 - Abseil 20250814.x
 - nlohmann_json 3.11+ (a pinned 3.12.0 fallback is available)

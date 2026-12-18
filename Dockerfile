@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-ARG COMMONS_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:commons-0.1.0-linux-x86_64
-ARG PRODUCT_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:client-side-0.1.0-linux-x86_64
+ARG COMMONS_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:commons-0.2.0-linux-x86_64
+ARG PRODUCT_IMAGE=harness0.harness.io/oci/fme-docker/cpp-client:client-side-0.2.0-linux-x86_64
 FROM ${COMMONS_IMAGE} AS commons
 FROM ${PRODUCT_IMAGE} AS product
 
@@ -50,4 +50,4 @@ RUN cmake -S /src -B /src/build -G Ninja \
 FROM scratch
 COPY --from=builder /opt/provider/ /opt/split-openfeature/
 LABEL org.opencontainers.image.title="Harness FME OpenFeature C++ client provider" \
-      org.opencontainers.image.version="0.1.1"
+      org.opencontainers.image.version="0.2.0"
