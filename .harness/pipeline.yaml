@@ -13,11 +13,11 @@ pipeline:
         repoName: split-openfeature-provider-cpp-client
         build: <+input>
   variables:
-    - name: cpp_client_branch
+    - name: cpp_client_tag
       type: String
-      description: cpp-client branch used to build compatible public SDK archives.
+      description: cpp-client release tag the public SDK archives are built from (split-commons and split-client-side share the tag commit).
       required: true
-      value: <+input>.default(main)
+      value: <+input>.default(split-client-side-v0.2.0)
   stages:
     - parallel:
         - stage:
@@ -52,9 +52,9 @@ pipeline:
                         connectorRef: harnesscodeexperimentqueryengine
                         repoName: cpp-client
                         build:
-                          type: branch
+                          type: tag
                           spec:
-                            branch: <+pipeline.variables.cpp_client_branch>
+                            tag: <+pipeline.variables.cpp_client_tag>
                         depth: 1
                         cloneDirectory: /harness/cpp-client
                       timeout: 10m
@@ -100,9 +100,9 @@ pipeline:
                         connectorRef: harnesscodeexperimentqueryengine
                         repoName: cpp-client
                         build:
-                          type: branch
+                          type: tag
                           spec:
-                            branch: <+pipeline.variables.cpp_client_branch>
+                            tag: <+pipeline.variables.cpp_client_tag>
                         depth: 1
                         cloneDirectory: /harness/cpp-client
                       timeout: 10m
