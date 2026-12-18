@@ -10,6 +10,7 @@
 #include <limits>
 #include <list>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -28,16 +29,38 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr std::size_t kMaxWarningHistory = 32;
+using WarningKey = std::pair<const void*, std::string>;
+
+struct WarningHistory {
+    std::mutex mutex;
+    std::list<WarningKey> keys;
+};
+
+WarningHistory& Warnings() {
+    static WarningHistory history;
+    return history;
+}
 
 void Warn(const void* provider, const std::string& message) {
-    static std::mutex mutex;
-    static std::list<std::pair<const void*, std::string>> history;
-    std::lock_guard<std::mutex> lock(mutex);
+    auto& history = Warnings();
+    std::lock_guard<std::mutex> lock(history.mutex);
     const auto warning = std::make_pair(provider, message);
-    if (std::find(history.begin(), history.end(), warning) != history.end()) return;
-    if (history.size() >= kMaxWarningHistory) history.pop_front();
-    history.push_back(warning);
+    if (std::find(history.keys.begin(), history.keys.end(), warning) != history.keys.end()) return;
+    if (history.keys.size() >= kMaxWarningHistory) history.keys.pop_front();
+    history.keys.push_back(warning);
     std::cerr << "[split_openfeature_provider] " << message << '\n';
+}
+
+void ClearWarnings(const void* provider) {
+    auto& history = Warnings();
+    std::lock_guard<std::mutex> lock(history.mutex);
+    for (auto it = history.keys.begin(); it != history.keys.end();) {
+        if (it->first == provider) {
+            it = history.keys.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 bool IsSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
@@ -287,6 +310,7 @@ absl::Status OpenFeatureProvider::Init(const openfeature::EvaluationContext&) {
 
 absl::Status OpenFeatureProvider::Shutdown() {
     factory_.Destroy();
+    ClearWarnings(this);
     return absl::OkStatus();
 }
 
