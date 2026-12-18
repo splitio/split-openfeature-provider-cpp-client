@@ -3,7 +3,7 @@ pipeline:
   identifier: split_openfeature_provider_cpp_client_package
   projectIdentifier: Harness_Split
   orgIdentifier: PROD
-  description: Builds and tests the client provider, verifies its release archive and checksum, and builds a clean consumer. Nothing is published.
+  description: Runs AI review, C++17/C++20 tests, formatting, coverage, package verification, and a clean consumer build. Nothing is published.
   tags:
     sdk: cpp
     openfeature: client
@@ -20,6 +20,41 @@ pipeline:
       value: <+input>.default(main)
   stages:
     - parallel:
+        - stage:
+            name: AI Code Review
+            identifier: AI_Code_Review
+            type: CI
+            when:
+              stageStatus: All
+              condition: <+codebase.prNumber> != ""
+            variables:
+              - name: HARNESS_TOKEN
+                type: Secret
+                description: Secret for the AI Code Review service account
+                value: account.aicr_token_secret
+            spec:
+              permissions:
+                code_repository: view|push|review
+                user: view
+              cloneCodebase: true
+              caching:
+                enabled: false
+              platform:
+                os: Linux
+                arch: Amd64
+              runtime:
+                type: Cloud
+                spec: {}
+              execution:
+                steps:
+                  - step:
+                      type: Agent
+                      name: AI Code Review Agent
+                      identifier: ai_code_review_agent
+                      timeout: 30m
+                      spec:
+                        agentName: aiCodeReviewAgent@1.0.2
+                        agentSettings: {}
         - stage:
             name: Prepare Dependency Packages
             identifier: Prepare_Dependency_Packages
@@ -162,13 +197,30 @@ pipeline:
                         connectorRef: dockerhub
                         image: ubuntu:24.04
                         shell: Bash
-                        command: bash tools/ci/build-test-provider.sh Release OFF lib
+                        command: bash tools/ci/build-test-provider.sh Release ON lib
                         reports:
                           type: JUnit
                           spec:
                             paths:
                               - build/junit.xml
                       timeout: 45m
+                  - step:
+                      name: harnessCoverage
+                      identifier: harnessCoverage
+                      when:
+                        stageStatus: Success
+                      template:
+                        templateRef: account.codeCoverage
+                        versionLabel: v1
+                        templateInputs:
+                          type: Run
+                          spec:
+                            envVariables:
+                              patch_coverage_percent: "80"
+                              file_path: build/coverage.info
+                              overall_coverage_percent: ""
+                              ignore_failure: "false"
+                              exclude: "**/build/**,**/tests/**,**/_deps/**"
         - stage:
             name: Build Test and Package Provider GCC 11 CXX20
             identifier: Build_Test_and_Package_Provider_gcc11_cxx20

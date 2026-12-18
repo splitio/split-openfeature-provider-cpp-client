@@ -67,6 +67,6 @@ See [Provider behavior decisions](docs/provider-behavior.md) for the public-API,
 
 ## CI and conformance
 
-The repo-backed Harness pipeline `split_openfeature_provider_cpp_client_package` builds and tests the provider, verifies its archive and checksum, and builds a clean package consumer. No package is published by CI.
+The repo-backed Harness pipeline `split_openfeature_provider_cpp_client_package` runs on pull requests and pushes to `main`. It checks formatting, builds and tests as C++17 and C++20, enforces 80% LCOV patch coverage, verifies the archive and checksum, and builds a clean package consumer. Pull-request builds also run the project's native Harness AI Code Review agent. The agent uses the existing `account.aicr_token_secret` service-account secret and requires Harness AI to be enabled. No package is published by CI.
 
 OpenFeature's upstream C++ Gherkin suite exercises the SDK's in-memory provider, not a vendor provider. The cross-language Provider TCK has no C++ suite, so there is currently no public C++ vendor-provider conformance suite to run; the local suite covers behavior and package consumption instead.
