@@ -131,14 +131,14 @@ class RecordingHook final : public openfeature::BoolHook {
 split::client_side::SplitFactory Factory(MockServer& server, Impressions& impressions,
                                          const split::Key& key = split::Key(kDevice)) {
     split::client_side::Config config;
-    config.urls = split::ServiceUrls::FromSplitProxy(server.Url());
-    config.streaming_enabled = false;
-    config.flush_timeout = std::chrono::milliseconds(50);
-    config.logger = [](split::LogLevel, const std::string&) {};
-    config.impression_listener = [&](const split::ImpressionData& impression) {
-        std::lock_guard<std::mutex> lock(impressions.mutex);
-        impressions.values.push_back(impression);
-    };
+    config.set_split_proxy(server.Url())
+        .set_streaming_enabled(false)
+        .set_flush_timeout(std::chrono::milliseconds(50))
+        .set_logger([](split::LogLevel, const std::string&) {})
+        .set_impression_listener([&](const split::ImpressionData& impression) {
+            std::lock_guard<std::mutex> lock(impressions.mutex);
+            impressions.values.push_back(impression);
+        });
     return split::client_side::SplitFactory("test-client-sdk-key", key, config);
 }
 
