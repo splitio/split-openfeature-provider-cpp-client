@@ -7,7 +7,7 @@
 - Adds warnings and targeting-key fallback for unusable bucketing keys, plus warnings for dropped attributes.
 - Aligns control-treatment messages and post-shutdown `PROVIDER_NOT_READY` errors with the other client providers.
 - Documents readiness, attribute, shutdown, and OpenFeature C++ SDK limitations.
-- Adds PR-triggered AI code review, PR and `main` CI triggers, and enforced 80% LCOV patch coverage.
+- Adds PR-triggered AI code review through the shared `aicr` pipeline, PR and `main` CI triggers, and enforced 80% LCOV patch coverage.
 
 ## 0.1.0 - 2026-12-16
 
