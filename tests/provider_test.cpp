@@ -315,20 +315,30 @@ bool WarningHistoriesAreIndependent() {
         CaptureWarnings capture(first_warnings);
         CHECK((*first_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
         CHECK((*first_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
-        for (int index = 0; index < 32; ++index) {
-            const auto context = EvaluationContext::Builder()
-                                     .WithAttribute("mixed" + std::to_string(index),
-                                                    openfeature::Value(std::vector<openfeature::Value>{
-                                                        openfeature::Value("x"), openfeature::Value(int64_t{1})}))
-                                     .Build();
-            CHECK((*first_provider.GetBooleanEvaluation("b", false, context))->GetValue());
-        }
     }
     const auto first_occurrence = first_warnings.str().find(warning);
     CHECK(first_occurrence != std::string::npos);
     CHECK(first_warnings.str().find(warning, first_occurrence + warning.size()) == std::string::npos);
 
     std::ostringstream second_warnings;
+    {
+        CaptureWarnings capture(second_warnings);
+        for (int index = 0; index < 32; ++index) {
+            const auto context = EvaluationContext::Builder()
+                                     .WithAttribute("mixed" + std::to_string(index),
+                                                    openfeature::Value(std::vector<openfeature::Value>{
+                                                        openfeature::Value("x"), openfeature::Value(int64_t{1})}))
+                                     .Build();
+            CHECK((*second_provider.GetBooleanEvaluation("b", false, context))->GetValue());
+        }
+    }
+    std::ostringstream first_warnings_after_second_fills_history;
+    {
+        CaptureWarnings capture(first_warnings_after_second_fills_history);
+        CHECK((*first_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+    }
+    CHECK(first_warnings_after_second_fills_history.str().empty());
+
     {
         CaptureWarnings capture(second_warnings);
         CHECK((*second_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
