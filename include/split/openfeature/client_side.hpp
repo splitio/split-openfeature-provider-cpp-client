@@ -22,6 +22,8 @@ class OpenFeatureProvider final : public openfeature::FeatureProvider {
                                  std::chrono::milliseconds ready_timeout = std::chrono::seconds(10))
         : factory_(factory), default_key_(factory.client().key()), ready_timeout_(ready_timeout) {}
 
+    ~OpenFeatureProvider() override;
+
     openfeature::Metadata GetMetadata() const override { return openfeature::Metadata{"split"}; }
     absl::Status Init(const openfeature::EvaluationContext& context) override;
     absl::Status Shutdown() override;

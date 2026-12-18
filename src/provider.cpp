@@ -294,6 +294,8 @@ Attributes ConvertAttributes(const void* provider, const openfeature::Evaluation
 
 }  // namespace
 
+OpenFeatureProvider::~OpenFeatureProvider() { ClearWarnings(this); }
+
 absl::Status OpenFeatureProvider::Init(const openfeature::EvaluationContext&) {
     const auto deadline = std::chrono::steady_clock::now() + ready_timeout_;
     const SplitClient client = factory_.client();
