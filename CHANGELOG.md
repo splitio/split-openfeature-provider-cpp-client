@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-18
 
 - Requires OpenFeature C++ 0.1.5 and covers its hook lifecycle in provider tests.
 - Bounds new-key evaluation waits to one 100 ms attempt per full key, with fail-fast retries and late-ready recovery.
