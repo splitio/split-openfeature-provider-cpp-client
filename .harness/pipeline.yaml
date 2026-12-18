@@ -25,7 +25,7 @@ pipeline:
             identifier: AI_Code_Review
             type: CI
             when:
-              stageStatus: All
+              pipelineStatus: All
               condition: <+codebase.prNumber> != ""
             variables:
               - name: HARNESS_TOKEN
