@@ -296,6 +296,44 @@ bool BucketingKeyWarningsAndFallback() {
     return true;
 }
 
+bool WarningHistoriesAreIndependent() {
+    MockServer first_server(Backend);
+    MockServer second_server(Backend);
+    Impressions first_impressions;
+    Impressions second_impressions;
+    auto first_factory = Factory(first_server, first_impressions);
+    auto second_factory = Factory(second_server, second_impressions);
+    OpenFeatureProvider first_provider(first_factory);
+    OpenFeatureProvider second_provider(second_factory);
+    CHECK(first_provider.Init(User(kDevice)).ok());
+    CHECK(second_provider.Init(User(kDevice)).ok());
+
+    std::ostringstream first_warnings;
+    {
+        CaptureWarnings capture(first_warnings);
+        for (int index = 0; index < 32; ++index) {
+            const auto context = EvaluationContext::Builder()
+                                     .WithAttribute("mixed" + std::to_string(index),
+                                                    openfeature::Value(std::vector<openfeature::Value>{
+                                                        openfeature::Value("x"), openfeature::Value(int64_t{1})}))
+                                     .Build();
+            CHECK((*first_provider.GetBooleanEvaluation("b", false, context))->GetValue());
+        }
+    }
+
+    const auto no_target = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").Build();
+    std::ostringstream second_warnings;
+    {
+        CaptureWarnings capture(second_warnings);
+        CHECK((*second_provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+    }
+    CHECK(second_warnings.str().find("bucketingKey ignored because the context has no targetingKey.") !=
+          std::string::npos);
+    CHECK(first_provider.Shutdown().ok());
+    CHECK(second_provider.Shutdown().ok());
+    return true;
+}
+
 bool PublicOpenFeatureApi() {
     MockServer server(Backend);
     Impressions impressions;
@@ -354,6 +392,7 @@ int main() {
         {"typed evaluations and errors", TypedEvaluationsAndErrors},
         {"key switching, bucketing and attributes", KeySwitchingBucketingAndAttributes},
         {"bucketing key warnings and fallback", BucketingKeyWarningsAndFallback},
+        {"warning histories are independent", WarningHistoriesAreIndependent},
         {"public OpenFeature API", PublicOpenFeatureApi},
         {"new key evaluations do not block", NewKeyEvaluationsDoNotBlock},
     };

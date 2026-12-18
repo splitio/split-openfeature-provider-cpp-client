@@ -29,38 +29,36 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr std::size_t kMaxWarningHistory = 32;
-using WarningKey = std::pair<const void*, std::string>;
+
+struct ProviderWarningHistory {
+    std::list<std::string> keys;
+};
 
 struct WarningHistory {
     std::mutex mutex;
-    std::list<WarningKey> keys;
+    std::map<const void*, ProviderWarningHistory> providers;
 };
 
 WarningHistory& Warnings() {
-    static WarningHistory history;
-    return history;
+    // Providers with static storage may be destroyed during process exit, so the registry must outlive them.
+    static WarningHistory* history = new WarningHistory;
+    return *history;
 }
 
 void Warn(const void* provider, const std::string& message) {
     auto& history = Warnings();
     std::lock_guard<std::mutex> lock(history.mutex);
-    const auto warning = std::make_pair(provider, message);
-    if (std::find(history.keys.begin(), history.keys.end(), warning) != history.keys.end()) return;
-    if (history.keys.size() >= kMaxWarningHistory) history.keys.pop_front();
-    history.keys.push_back(warning);
+    auto& keys = history.providers[provider].keys;
+    if (std::find(keys.begin(), keys.end(), message) != keys.end()) return;
+    if (keys.size() >= kMaxWarningHistory) keys.pop_front();
+    keys.push_back(message);
     std::cerr << "[split_openfeature_provider] " << message << '\n';
 }
 
 void ClearWarnings(const void* provider) {
     auto& history = Warnings();
     std::lock_guard<std::mutex> lock(history.mutex);
-    for (auto it = history.keys.begin(); it != history.keys.end();) {
-        if (it->first == provider) {
-            it = history.keys.erase(it);
-        } else {
-            ++it;
-        }
-    }
+    history.providers.erase(provider);
 }
 
 bool IsSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
