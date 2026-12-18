@@ -1,10 +1,12 @@
 #include <locale.h>
 
+#include <algorithm>
 #include <any>
 #include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <string>
@@ -23,6 +25,14 @@ namespace split::client_side {
 namespace {
 
 using Json = nlohmann::json;
+
+constexpr std::chrono::milliseconds kMaxEvaluationReadyWait{100};
+
+void Warn(const std::string& message) {
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
+    std::cerr << "[split_openfeature_provider] " << message << '\n';
+}
 
 bool IsSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
@@ -146,14 +156,30 @@ std::optional<std::string> StringAttribute(const std::any& value) {
     return std::nullopt;
 }
 
-std::optional<std::string> BucketingKey(const openfeature::EvaluationContext& context) {
+std::optional<std::string> BucketingKey(const openfeature::EvaluationContext& context, bool has_targeting_key) {
     const auto& source = context.GetAttributes();
     const auto found = source.find("bucketingKey");
     if (found == source.end()) return std::nullopt;
     auto value = StringAttribute(found->second);
-    if (!value) return std::nullopt;
+    if (!value) {
+        Warn(std::string("bucketingKey ignored because it is not a string") +
+             (has_targeting_key ? "; using the targeting key only." : "."));
+        return std::nullopt;
+    }
     *value = Trim(*value);
-    if (value->empty()) return std::nullopt;
+    if (value->empty()) {
+        Warn(std::string("bucketingKey ignored because it is blank") +
+             (has_targeting_key ? "; using the targeting key only." : "."));
+        return std::nullopt;
+    }
+    if (!has_targeting_key) {
+        Warn("bucketingKey ignored because the context has no targetingKey.");
+        return std::nullopt;
+    }
+    if (value->size() > 250) {
+        Warn("bucketingKey ignored because it exceeds 250 characters; using the targeting key only.");
+        return std::nullopt;
+    }
     return value;
 }
 
@@ -189,14 +215,20 @@ bool PutAttribute(Attributes& output, const std::string& key, const std::any& va
                 std::vector<std::string> strings;
                 for (const auto& entry : *list) {
                     auto text = entry.AsString();
-                    if (!text) return true;
+                    if (!text) {
+                        Warn("attribute '" + key + "' ignored because lists must contain only strings.");
+                        return true;
+                    }
                     strings.push_back(std::move(*text));
                 }
                 output[key] = std::move(strings);
             }
         } else {
             if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(int64_t)) {
-                if (*item > static_cast<T>(std::numeric_limits<int64_t>::max())) return true;
+                if (*item > static_cast<T>(std::numeric_limits<int64_t>::max())) {
+                    Warn("attribute '" + key + "' ignored because unsigned values above INT64_MAX are unsupported.");
+                    return true;
+                }
             }
             output[key] = static_cast<int64_t>(*item);
         }
@@ -258,22 +290,29 @@ absl::Status OpenFeatureProvider::Shutdown() {
 
 OpenFeatureProvider::Evaluation OpenFeatureProvider::EvaluateTreatment(std::string_view flag,
                                                                        const openfeature::EvaluationContext& context) {
-    if (factory_.IsDestroyed()) return {{}, openfeature::ErrorCode::kProviderFatal, "the Split SDK has been destroyed"};
+    if (factory_.IsDestroyed()) {
+        return {{}, openfeature::ErrorCode::kProviderNotReady, "the Split SDK has been destroyed"};
+    }
 
     Key key = default_key_;
     const auto targeting_key = context.GetTargetingKey();
-    if (targeting_key && !targeting_key->empty()) {
+    const bool has_targeting_key = targeting_key && !targeting_key->empty();
+    if (has_targeting_key) {
         key = Key{std::string(*targeting_key)};
-        key.bucketing_key = BucketingKey(context);
+        key.bucketing_key = BucketingKey(context, true);
+    } else {
+        (void)BucketingKey(context, false);
     }
     const bool own_key =
         key.matching_key == default_key_.matching_key && key.bucketing_key == default_key_.bucketing_key;
     SplitClient client = own_key ? factory_.client() : factory_.client(key);
-    if (!own_key && !client.IsReady()) WaitForClient(factory_, client, ready_timeout_);
+    if (!own_key && !client.IsReady() && MarkKeyWaited(key)) {
+        WaitForClient(factory_, client, std::min(ready_timeout_, kMaxEvaluationReadyWait));
+    }
     const bool ready = client.IsReady() || (own_key && factory_.status().ready_from_cache);
     if (!ready) {
         if (factory_.IsDestroyed()) {
-            return {{}, openfeature::ErrorCode::kProviderFatal, "the Split SDK has been destroyed"};
+            return {{}, openfeature::ErrorCode::kProviderNotReady, "the Split SDK has been destroyed"};
         }
         return {{}, openfeature::ErrorCode::kProviderNotReady, "the Split SDK is not ready"};
     }
@@ -281,9 +320,7 @@ OpenFeatureProvider::Evaluation OpenFeatureProvider::EvaluateTreatment(std::stri
     const Attributes attributes = ConvertAttributes(context);
     TreatmentWithConfig result = client.GetTreatmentWithConfig(std::string(flag), attributes);
     if (result.treatment.empty() || result.treatment == "control") {
-        return {{},
-                openfeature::ErrorCode::kFlagNotFound,
-                "the Split SDK returned control: the flag was not found or could not be evaluated"};
+        return {{}, openfeature::ErrorCode::kFlagNotFound, "Received the 'control' value from Split."};
     }
     return {std::move(result), std::nullopt, {}};
 }

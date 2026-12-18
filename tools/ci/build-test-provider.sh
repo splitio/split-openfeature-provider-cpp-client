@@ -24,7 +24,7 @@ fi
 cmake -S . -B build -G Ninja \
     -DCMAKE_BUILD_TYPE="$build_type" -DCMAKE_CXX_STANDARD="$cxx_standard" \
     -DCMAKE_INSTALL_INCLUDEDIR=include/provider -DCMAKE_INSTALL_LIBDIR="$install_libdir" \
-    -DOPENFEATURE_VERSION=0.1.4 \
+    -DOPENFEATURE_VERSION=0.1.5 \
     "${coverage_args[@]}"
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure --no-tests=error --output-junit junit.xml

@@ -20,7 +20,7 @@ if(absl_VERSION VERSION_GREATER_EQUAL "20250815")
 endif()
 find_package(Threads REQUIRED)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-find_package(OpenFeature 0.1...<0.2 REQUIRED)
+find_package(OpenFeature 0.1.5...<0.2 REQUIRED)
 
 include(FetchContent)
 find_package(nlohmann_json 3.11 CONFIG QUIET)

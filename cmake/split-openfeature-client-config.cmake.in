@@ -9,7 +9,7 @@ if(absl_VERSION VERSION_GREATER_EQUAL "20250815")
 endif()
 find_dependency(Threads)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
-find_dependency(OpenFeature 0.1...<0.2)
+find_dependency(OpenFeature 0.1.5...<0.2)
 
 include("${CMAKE_CURRENT_LIST_DIR}/split-openfeature-client-targets.cmake")
 check_required_components(split-openfeature-client)

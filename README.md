@@ -1,12 +1,12 @@
 # Harness FME OpenFeature C++ Client Provider
 
-Standalone OpenFeature 0.1.x provider for the `cpp-client` **client-side** SDK. It uses only the public SDK API and supports boolean, string, integer, double, and object evaluations.
+Standalone OpenFeature 0.1.5+ provider for the `cpp-client` **client-side** SDK. It uses only the public SDK API and supports boolean, string, integer, double, and object evaluations.
 
 ## Dependencies
 
 - C++17 or newer and CMake 3.24+ (CI builds it with GCC 13 as C++17 and with GCC 11 as C++20)
 - `split-commons` and `split-client-side` 0.1.x, built from the `cpp-client` tags `split-commons-v0.1.0` and `split-client-side-v0.1.0`
-- OpenFeature C++ SDK 0.1.x (0.1.4 validated)
+- OpenFeature C++ SDK 0.1.5 or later in 0.1.x
 - Abseil 20250814.x
 - nlohmann_json 3.11+ (a pinned 3.12.0 fallback is available)
 
@@ -15,7 +15,7 @@ Standalone OpenFeature 0.1.x provider for the `cpp-client` **client-side** SDK. 
 ```sh
 cmake -S . -B build -G Ninja \
   -DCMAKE_PREFIX_PATH="/path/to/split/prefix;/path/to/openfeature/prefix;/path/to/abseil/prefix" \
-  -DOPENFEATURE_VERSION=0.1.4
+  -DOPENFEATURE_VERSION=0.1.5
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
@@ -51,11 +51,17 @@ auto client = api.GetClient();
 bool enabled = client->GetBooleanValue("new_checkout", false);
 ```
 
-Without a targeting key, evaluation uses the factory's full default key. An explicit targeting key and optional trimmed `bucketingKey` select `factory.client(key)`, waiting up to the provider ready timeout for that key's memberships. `targetingKey`, `trafficType`, and `bucketingKey` are reserved and are not forwarded as Split attributes.
+Without a targeting key, evaluation uses the factory's full default key. An explicit targeting key and optional trimmed `bucketingKey` select `factory.client(key)`. Only the first evaluation that finds that full key unready waits for its memberships, bounded by the smaller of the provider ready timeout and 100 ms. Later evaluations fail fast with `PROVIDER_NOT_READY` until the client is ready, then recover without another wait.
+
+Blank and non-string `bucketingKey` values are ignored with a warning and use the targeting key alone. A `bucketingKey` without a targeting key is ignored with a warning and uses the factory's full default key. A bucketing key longer than 250 characters is rejected before calling the Split SDK, with a warning and fallback to the targeting key alone. `targetingKey`, `trafficType`, and `bucketingKey` are reserved and are not forwarded as Split attributes. Unsigned attribute values above `INT64_MAX` and mixed-type lists are dropped with a warning.
 
 Treatments resolve with reason `TARGETING_MATCH`, variant equal to the treatment, and raw treatment configuration in flag metadata under `config` (an empty string when absent). `control` maps to `FLAG_NOT_FOUND`; malformed typed treatments map to `PARSE_ERROR`. Integer and double parsing follows the Dart providers and is locale-independent.
 
-`Shutdown()` destroys the injected factory and is idempotent. OpenFeature C++ 0.1.x has no tracking or provider-event API, so those capabilities are not exposed.
+`Shutdown()` destroys the injected factory and is idempotent. Later provider evaluations return `PROVIDER_NOT_READY`.
+
+## Known OpenFeature C++ SDK limitations
+
+OpenFeature C++ 0.1.5 has no tracking or provider-event API. Consequently, tracking and configuration-change events are not exposed, and a provider whose initialization timed out remains in `ERROR` status after Split becomes ready, although evaluations recover. After `OpenFeatureAPI::Shutdown()`, the SDK returns plain defaults without an error code instead of an error from the provider. Fixing these behaviors requires changes in `open-feature/cpp-sdk`.
 
 See [Provider behavior decisions](docs/provider-behavior.md) for the public-API, full-key switching, lifecycle, and error-mapping rationale.
 

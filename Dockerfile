@@ -20,7 +20,7 @@ RUN git clone --quiet --depth 1 --branch 20250814.2 https://github.com/abseil/ab
       -DCMAKE_INSTALL_PREFIX=/opt/absl \
       -DABSL_BUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DBUILD_SHARED_LIBS=OFF \
  && cmake --build absl-build --target install --parallel 4
-RUN git clone --quiet --depth 1 --branch v0.1.4 https://github.com/open-feature/cpp-sdk.git openfeature-src \
+RUN git clone --quiet --depth 1 --branch v0.1.5 https://github.com/open-feature/cpp-sdk.git openfeature-src \
  && mkdir -p openfeature-build /opt/openfeature/include /opt/openfeature/lib \
  && objects="" \
  && for src in openfeature-src/openfeature/*.cpp openfeature-src/openfeature/memory_provider/*.cpp; do \
@@ -40,7 +40,7 @@ COPY . /src
 RUN cmake -S /src -B /src/build -G Ninja \
       -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=${CXX_STANDARD} \
       -DCMAKE_PREFIX_PATH='/opt/split-sdk;/opt/openfeature;/opt/absl' \
-      -DOPENFEATURE_VERSION=0.1.4 \
+      -DOPENFEATURE_VERSION=0.1.5 \
  && cmake --build /src/build --parallel 4 \
  && ctest --test-dir /src/build --output-on-failure --no-tests=error \
  && CXX_STANDARD=${CXX_STANDARD} /src/tools/test-package.sh /src/build /opt/provider-package '/opt/split-sdk;/opt/openfeature;/opt/absl' \

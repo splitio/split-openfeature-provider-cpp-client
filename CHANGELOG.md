@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Requires OpenFeature C++ 0.1.5 and covers its hook lifecycle in provider tests.
+- Bounds new-key evaluation waits to one 100 ms attempt per full key, with fail-fast retries and late-ready recovery.
+- Adds warnings and targeting-key fallback for unusable bucketing keys, plus warnings for dropped attributes.
+- Aligns control-treatment messages and post-shutdown `PROVIDER_NOT_READY` errors with the other client providers.
+- Documents readiness, attribute, shutdown, and OpenFeature C++ SDK limitations.
+
 ## 0.1.0 - 2026-12-16
 
 - Added the standalone client-side OpenFeature provider using only the public `cpp-client` API.

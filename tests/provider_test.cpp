@@ -1,16 +1,20 @@
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "mock_server.hpp"
+#include "openfeature/hook.h"
 #include "openfeature/openfeature_api.h"
 #include "split/openfeature/client_side.hpp"
 
@@ -82,6 +86,44 @@ struct Impressions {
     std::vector<split::ImpressionData> values;
 };
 
+class CaptureWarnings {
+   public:
+    explicit CaptureWarnings(std::ostringstream& output) : previous_(std::cerr.rdbuf(output.rdbuf())) {}
+    ~CaptureWarnings() { std::cerr.rdbuf(previous_); }
+
+   private:
+    std::streambuf* previous_;
+};
+
+class RecordingHook final : public openfeature::BoolHook {
+   public:
+    RecordingHook(std::string label, std::vector<std::string>& events) : label_(std::move(label)), events_(events) {}
+
+    std::optional<EvaluationContext> Before(const openfeature::BoolHookContext& context,
+                                            const openfeature::HookHints&) override {
+        Record("before", context);
+        return std::nullopt;
+    }
+
+    void After(const openfeature::BoolHookContext& context, const openfeature::FlagEvaluationDetails<bool>&,
+               const openfeature::HookHints&) override {
+        Record("after", context);
+    }
+
+    void Finally(const openfeature::BoolHookContext& context, const openfeature::FlagEvaluationDetails<bool>&,
+                 const openfeature::HookHints&) override {
+        Record("finally", context);
+    }
+
+   private:
+    void Record(const std::string& phase, const openfeature::BoolHookContext& context) {
+        events_.push_back(phase + ":" + label_ + ":" + context.GetProviderMetadata().name);
+    }
+
+    std::string label_;
+    std::vector<std::string>& events_;
+};
+
 split::client_side::SplitFactory Factory(MockServer& server, Impressions& impressions,
                                          const split::Key& key = split::Key(kDevice)) {
     split::client_side::Config config;
@@ -96,7 +138,7 @@ split::client_side::SplitFactory Factory(MockServer& server, Impressions& impres
     return split::client_side::SplitFactory("test-client-sdk-key", key, config);
 }
 
-EvaluationContext User(const std::string& key) { return EvaluationContext::Builder().WithTargetingKey(key).build(); }
+EvaluationContext User(const std::string& key) { return EvaluationContext::Builder().WithTargetingKey(key).Build(); }
 
 bool TypedEvaluationsAndErrors() {
     MockServer server(Backend);
@@ -105,7 +147,7 @@ bool TypedEvaluationsAndErrors() {
     OpenFeatureProvider provider(factory);
     CHECK(provider.Init(User(kDevice)).ok());
     CHECK(provider.GetMetadata().name == "split");
-    const EvaluationContext context = EvaluationContext::Builder().build();
+    const EvaluationContext context = EvaluationContext::Builder().Build();
 
     const auto boolean = *provider.GetBooleanEvaluation("b", false, context);
     CHECK(boolean->GetValue() && boolean->GetReason() == Reason::kTargetingMatch);
@@ -131,11 +173,13 @@ bool TypedEvaluationsAndErrors() {
           (*list)[1].AsBool() == std::optional<bool>(true) && (*list)[2].AsString() == std::optional<std::string>("x"));
     CHECK((*provider.GetObjectEvaluation("i", openfeature::Value(), context))->GetErrorCode() ==
           ErrorCode::kParseError);
-    CHECK((*provider.GetStringEvaluation("missing", "fallback", context))->GetErrorCode() == ErrorCode::kFlagNotFound);
+    const auto missing = *provider.GetStringEvaluation("missing", "fallback", context);
+    CHECK(missing->GetErrorCode() == ErrorCode::kFlagNotFound);
+    CHECK(missing->GetErrorMessage() == std::optional<std::string>("Received the 'control' value from Split."));
 
     CHECK(provider.Shutdown().ok());
     CHECK(provider.Shutdown().ok());
-    CHECK((*provider.GetBooleanEvaluation("b", false, context))->GetErrorCode() == ErrorCode::kProviderFatal);
+    CHECK((*provider.GetBooleanEvaluation("b", false, context))->GetErrorCode() == ErrorCode::kProviderNotReady);
     CHECK(!provider.Init(context).ok());
     return true;
 }
@@ -147,15 +191,26 @@ bool KeySwitchingBucketingAndAttributes() {
     OpenFeatureProvider provider(factory);
     CHECK(provider.Init(User(kDevice)).ok());
 
-    const auto own = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").build();
+    const auto own = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").Build();
     CHECK((*provider.GetBooleanEvaluation("b", false, own))->GetValue());
     const auto other = EvaluationContext::Builder()
                            .WithTargetingKey("someone-else")
                            .WithAttribute("bucketingKey", " other-bucket ")
                            .WithAttribute("trafficType", "user")
                            .WithAttribute("plan", "pro")
-                           .build();
-    CHECK((*provider.GetBooleanEvaluation("b", false, other))->GetValue());
+                           .WithAttribute("tooBig", std::numeric_limits<std::uint64_t>::max())
+                           .WithAttribute("mixed", openfeature::Value(std::vector<openfeature::Value>{
+                                                       openfeature::Value("x"), openfeature::Value(int64_t{1})}))
+                           .Build();
+    std::ostringstream warnings;
+    {
+        CaptureWarnings capture(warnings);
+        CHECK((*provider.GetBooleanEvaluation("b", false, other))->GetValue());
+    }
+    CHECK(warnings.str().find("attribute 'tooBig' ignored because unsigned values above INT64_MAX are unsupported.") !=
+          std::string::npos);
+    CHECK(warnings.str().find("attribute 'mixed' ignored because lists must contain only strings.") !=
+          std::string::npos);
     factory.Destroy();
 
     std::lock_guard<std::mutex> lock(impressions.mutex);
@@ -174,6 +229,48 @@ bool KeySwitchingBucketingAndAttributes() {
     return true;
 }
 
+bool BucketingKeyWarningsAndFallback() {
+    MockServer server(Backend);
+    Impressions impressions;
+    auto factory = Factory(server, impressions);
+    OpenFeatureProvider provider(factory);
+    CHECK(provider.Init(User(kDevice)).ok());
+
+    const auto no_target = EvaluationContext::Builder().WithAttribute("bucketingKey", "ignored").Build();
+    const auto blank =
+        EvaluationContext::Builder().WithTargetingKey("someone-else").WithAttribute("bucketingKey", "   ").Build();
+    const auto non_string =
+        EvaluationContext::Builder().WithTargetingKey("someone-else").WithAttribute("bucketingKey", 42).Build();
+    const auto overlong = EvaluationContext::Builder()
+                              .WithTargetingKey(kDevice)
+                              .WithAttribute("bucketingKey", std::string(251, 'x'))
+                              .Build();
+    std::ostringstream warnings;
+    {
+        CaptureWarnings capture(warnings);
+        CHECK((*provider.GetBooleanEvaluation("b", false, no_target))->GetValue());
+        CHECK((*provider.GetBooleanEvaluation("b", false, blank))->GetValue());
+        CHECK((*provider.GetBooleanEvaluation("b", false, non_string))->GetValue());
+        CHECK((*provider.GetBooleanEvaluation("b", false, overlong))->GetValue());
+    }
+    CHECK(warnings.str().find("bucketingKey ignored because the context has no targetingKey.") != std::string::npos);
+    CHECK(warnings.str().find("bucketingKey ignored because it is blank; using the targeting key only.") !=
+          std::string::npos);
+    CHECK(warnings.str().find("bucketingKey ignored because it is not a string; using the targeting key only.") !=
+          std::string::npos);
+    CHECK(
+        warnings.str().find("bucketingKey ignored because it exceeds 250 characters; using the targeting key only.") !=
+        std::string::npos);
+    CHECK(provider.Shutdown().ok());
+
+    std::lock_guard<std::mutex> lock(impressions.mutex);
+    CHECK(impressions.values.size() == 4);
+    for (const auto& impression : impressions.values) {
+        CHECK(!impression.impression.bucketing_key);
+    }
+    return true;
+}
+
 bool PublicOpenFeatureApi() {
     MockServer server(Backend);
     Impressions impressions;
@@ -182,7 +279,19 @@ bool PublicOpenFeatureApi() {
     api.SetProviderAndWait("standalone-cpp-client", std::make_shared<OpenFeatureProvider>(factory));
     const auto client = api.GetClient("standalone-cpp-client");
     CHECK(client->GetProviderStatus() == openfeature::ProviderStatus::kReady);
-    CHECK(client->GetBooleanValue("b", false));
+
+    std::vector<std::string> events;
+    api.AddHook(std::make_shared<RecordingHook>("api", events));
+    client->AddHook(std::make_shared<RecordingHook>("client", events));
+    openfeature::EvaluationOptions options;
+    options.hooks.push_back(std::make_shared<RecordingHook>("invocation", events));
+    const auto result = client->GetBooleanDetails("b", false, EvaluationContext::Builder().Build(), options);
+    CHECK(result.GetValue() && !result.GetErrorCode());
+    const std::vector<std::string> expected{
+        "before:api:split",         "before:client:split",  "before:invocation:split",
+        "after:invocation:split",   "after:client:split",   "after:api:split",
+        "finally:invocation:split", "finally:client:split", "finally:api:split"};
+    CHECK(events == expected);
     CHECK(client->GetIntegerValue("i", 0) == 42);
     factory.Destroy();
     return true;
@@ -192,10 +301,28 @@ bool NewKeyReadinessTimeout() {
     MockServer server(Backend);
     Impressions impressions;
     auto factory = Factory(server, impressions);
-    OpenFeatureProvider provider(factory, std::chrono::milliseconds(20));
+    OpenFeatureProvider provider(factory);
     CHECK(provider.Init(User(kDevice)).ok());
-    const auto result = *provider.GetBooleanEvaluation("b", false, User("slow"));
-    CHECK(!result->GetValue() && result->GetErrorCode() == ErrorCode::kProviderNotReady);
+    const auto first_start = std::chrono::steady_clock::now();
+    const auto first = *provider.GetBooleanEvaluation("b", false, User("slow"));
+    const auto first_elapsed = std::chrono::steady_clock::now() - first_start;
+    CHECK(!first->GetValue() && first->GetErrorCode() == ErrorCode::kProviderNotReady);
+    CHECK(first_elapsed >= std::chrono::milliseconds(75));
+    CHECK(first_elapsed < std::chrono::seconds(2));
+
+    const auto second_start = std::chrono::steady_clock::now();
+    const auto second = *provider.GetBooleanEvaluation("b", false, User("slow"));
+    const auto second_elapsed = std::chrono::steady_clock::now() - second_start;
+    CHECK(!second->GetValue() && second->GetErrorCode() == ErrorCode::kProviderNotReady);
+    CHECK(second_elapsed < std::chrono::milliseconds(100));
+
+    bool ready = false;
+    for (int attempt = 0; attempt < 400 && !ready; ++attempt) {
+        ready = factory.client("slow").IsReady();
+        if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    CHECK(ready);
+    CHECK((*provider.GetBooleanEvaluation("b", false, User("slow")))->GetValue());
     CHECK(provider.Shutdown().ok());
     return true;
 }
@@ -222,7 +349,7 @@ bool ShutdownDuringNewKeyWait() {
     const bool shutdown = provider.Shutdown().ok();
     waiter.join();
     CHECK(shutdown);
-    CHECK(code == std::optional<ErrorCode>(ErrorCode::kProviderFatal));
+    CHECK(code == std::optional<ErrorCode>(ErrorCode::kProviderNotReady));
     return true;
 }
 
@@ -232,6 +359,7 @@ int main() {
     const std::vector<std::pair<std::string, std::function<bool()>>> tests = {
         {"typed evaluations and errors", TypedEvaluationsAndErrors},
         {"key switching, bucketing and attributes", KeySwitchingBucketingAndAttributes},
+        {"bucketing key warnings and fallback", BucketingKeyWarningsAndFallback},
         {"public OpenFeature API", PublicOpenFeatureApi},
         {"new key readiness timeout", NewKeyReadinessTimeout},
         {"shutdown during new key wait", ShutdownDuringNewKeyWait},

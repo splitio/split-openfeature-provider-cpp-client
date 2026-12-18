@@ -31,7 +31,7 @@ cmake -S "$workspace/absl-src" -B "$workspace/absl-build" -G Ninja \
     -DABSL_BUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DBUILD_SHARED_LIBS=OFF
 cmake --build "$workspace/absl-build" --target install --parallel 4
 
-git clone --quiet --depth 1 --branch v0.1.4 https://github.com/open-feature/cpp-sdk.git "$workspace/openfeature-src"
+git clone --quiet --depth 1 --branch v0.1.5 https://github.com/open-feature/cpp-sdk.git "$workspace/openfeature-src"
 mkdir -p "$workspace/openfeature-build" "$workspace/openfeature-prefix/include" "$workspace/openfeature-prefix/lib"
 objects=()
 for src in "$workspace"/openfeature-src/openfeature/*.cpp "$workspace"/openfeature-src/openfeature/memory_provider/*.cpp; do

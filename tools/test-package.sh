@@ -56,6 +56,6 @@ CPP
 cmake -S "$work_dir/src" -B "$work_dir/build" -G Ninja \
     -DCMAKE_PREFIX_PATH="$provider_prefix;$dependency_prefix" \
     "-D${package}_DIR=$provider_prefix/lib/cmake/$package" \
-    -DCMAKE_CXX_STANDARD="${CXX_STANDARD:-17}" -DOPENFEATURE_VERSION=0.1.4
+    -DCMAKE_CXX_STANDARD="${CXX_STANDARD:-17}" -DOPENFEATURE_VERSION=0.1.5
 cmake --build "$work_dir/build"
 "$work_dir/build/consumer"
