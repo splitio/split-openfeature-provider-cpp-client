@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- Requires `split-commons` and `split-client-side` 0.3.x (built from the `cpp-client` tags `split-commons-v0.3.0` and `split-client-side-v0.3.0`); 0.2.x is no longer accepted. The SDK's soname is now 0.3. The provider's own API is unchanged.
+- The package image builds from the `cpp-client` 0.3.0 images, and CI defaults `cpp_client_tag` to `split-client-side-v0.3.0`.
+
+## 0.2.0 - 2026-12-18
 
 - Requires `split-commons` and `split-client-side` 0.2.x (built from the `cpp-client` tags `split-commons-v0.2.0` and `split-client-side-v0.2.0`); 0.1.x is no longer accepted. The provider's own API is unchanged.
 - The package image builds from the `cpp-client` 0.2.0 images, and CI builds the SDK from the `cpp-client` release tag (`cpp_client_tag`, default `split-client-side-v0.2.0`) instead of a branch.

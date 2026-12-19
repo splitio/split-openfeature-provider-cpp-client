@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(split-openfeature-provider-cpp-client VERSION 0.2.0 LANGUAGES CXX)
+project(split-openfeature-provider-cpp-client VERSION 0.3.0 LANGUAGES CXX)
 
 # C++17 is the minimum; a consumer building as C++20 (for example GCC 11 with -DCMAKE_CXX_STANDARD=20) keeps it.
 if(NOT DEFINED CMAKE_CXX_STANDARD)
@@ -12,8 +12,8 @@ set(OPENFEATURE_VERSION "" CACHE STRING "Version of the installed OpenFeature C+
 option(SPLIT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(SPLIT_FETCH_DEPENDENCIES "Fetch pinned nlohmann_json when unavailable" ON)
 
-find_package(split-commons 0.2...<0.3 CONFIG REQUIRED)
-find_package(split-client-side 0.2...<0.3 CONFIG REQUIRED)
+find_package(split-commons 0.3...<0.4 CONFIG REQUIRED)
+find_package(split-client-side 0.3...<0.4 CONFIG REQUIRED)
 find_package(absl 20250814 CONFIG REQUIRED)
 if(absl_VERSION VERSION_GREATER_EQUAL "20250815")
     message(FATAL_ERROR "Abseil ${absl_VERSION} is unsupported; the 20250814 package line is required")
