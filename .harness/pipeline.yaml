@@ -17,7 +17,7 @@ pipeline:
       type: String
       description: cpp-client release tag the public SDK archives are built from (split-commons and split-client-side share the tag commit).
       required: true
-      value: <+input>.default(split-client-side-v0.2.0)
+      value: <+input>.default(split-client-side-v0.3.0)
   stages:
     - parallel:
         - stage:

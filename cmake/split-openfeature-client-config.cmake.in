@@ -1,8 +1,8 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(split-commons 0.2...<0.3 CONFIG)
-find_dependency(split-client-side 0.2...<0.3 CONFIG)
+find_dependency(split-commons 0.3...<0.4 CONFIG)
+find_dependency(split-client-side 0.3...<0.4 CONFIG)
 find_dependency(absl 20250814 CONFIG)
 if(absl_VERSION VERSION_GREATER_EQUAL "20250815")
     message(FATAL_ERROR "Abseil ${absl_VERSION} is unsupported; the 20250814 package line is required")

@@ -67,7 +67,7 @@ Harness FME OpenFeature C++ client provider
 $package              $version
 build type             ${config:-unspecified}
 platform               $system $machine
-requires               split-commons 0.2.x and split-client-side 0.2.x
+requires               split-commons 0.3.x and split-client-side 0.3.x
 requires               OpenFeature C++ 0.1.x and Abseil 20250814.x (installed separately)
 MANIFEST
 
